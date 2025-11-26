@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dispatch Journalier — Historique des ventes (Saisie multiple - Fix)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body class="bg-gray-100 text-gray-800">
+  <div class="max-w-7xl mx-auto p-4">
+    <header class="flex items-center justify-between mb-4">
+      <h1 class="text-2xl font-bold">Dispatch Journalier — Historique des ventes</h1>
+      <div class="space-x-2">
+        <button id="exportExcel" class="px-3 py-2 bg-green-600 text-white rounded hover:bg-green-700">Exporter Excel</button>
+        <button id="resetBtn" class="px-3 py-2 bg-red-500 text-white rounded hover:bg-red-600">Réinitialiser</button>
+        <button id="openStats" class="px-3 py-2 bg-teal-600 text-white rounded hover:bg-teal-700">Statistiques</button>
+      </div>
+    </header>
+
+    <section class="bg-white p-4 rounded shadow mb-4">
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+        <div>
+          <label class="block text-sm font-medium">Recherche (désignation / note)</label>
+          <input id="search" type="search" placeholder="texte..." class="mt-1 px-3 py-2 border rounded w-full" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Période — Du</label>
+          <input id="dateFrom" type="date" class="mt-1 px-3 py-2 border rounded w-full" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Au</label>
+          <input id="dateTo" type="date" class="mt-1 px-3 py-2 border rounded w-full" />
+        </div>
+        <div class="flex items-end gap-2">
+          <button id="applyFilter" class="px-3 py-2 bg-blue-600 text-white rounded">Appliquer</button>
+          <button id="showAll" class="px-3 py-2 bg-gray-200 rounded">Afficher tout</button>
+        </div>
+        <div class="flex items-end gap-2 justify-end">
+          <button id="openAdd" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">Nouvelle vente (multi)</button>
+          <button id="toggleView" class="px-4 py-2 bg-gray-800 text-white rounded">Voir catalogues</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- History table (default) -->
+    <section class="bg-white rounded shadow overflow-auto">
+      <table id="historyTable" class="min-w-full divide-y divide-gray-200">
+        <thead class="bg-gray-50">
+          <tr>
+            <th class="px-4 py-2 text-left">Date</th>
+            <th class="px-4 py-2 text-left">Désignation</th>
+            <th class="px-4 py-2 text-right">PU</th>
+            <th class="px-4 py-2 text-left">Emplacement</th>
+            <th class="px-4 py-2 text-right">QTE</th>
+            <th class="px-4 py-2 text-right">Montant</th>
+            <th class="px-4 py-2">Note</th>
+            <th class="px-4 py-2">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tbody" class="bg-white divide-y divide-gray-100"></tbody>
+      </table>
+    </section>
+
+    <section class="mt-4 bg-white p-4 rounded shadow">
+      <h2 class="font-semibold mb-2">Résumé (filtré)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="p-4 border rounded">
+          <div class="text-sm text-gray-500">Total Qte PISTE</div>
+          <div id="sumPiste" class="text-xl font-bold">0</div>
+        </div>
+        <div class="p-4 border rounded">
+          <div class="text-sm text-gray-500">Total Qte CENTRE BOSCH</div>
+          <div id="sumCentre" class="text-xl font-bold">0</div>
+        </div>
+        <div class="p-4 border rounded">
+          <div class="text-sm text-gray-500">Montant Total (MAD)</div>
+          <div id="sumAmount" class="text-xl font-bold">0.00</div>
+        </div>
+        <div class="p-4 border rounded">
+          <div class="text-sm text-gray-500">Lignes enregistrées</div>
+          <div id="entryCount" class="text-xl font-bold">0</div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- Stats Panel (hidden by default) -->
+    <section id="statsPanel" class="hidden mt-4 bg-white p-4 rounded shadow">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold">Statistiques</h2>
+        <div class="flex gap-2 items-center">
+          <label class="text-sm">Du</label>
+          <input id="statFrom" type="date" class="px-2 py-1 border rounded" />
+          <label class="text-sm">Au</label>
+          <input id="statTo" type="date" class="px-2 py-1 border rounded" />
+          <button id="computeStats" class="px-3 py-1 bg-teal-600 text-white rounded">Calculer</button>
+          <button id="backFromStats" class="px-3 py-1 bg-gray-300 rounded">Retour</button>
+        </div>
+      </div>
+
+      <div id="statsSummary" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <div class="p-3 border rounded">
+          <div class="text-sm text-gray-500">Total Qte PISTE</div>
+          <div id="statsPiste" class="text-xl font-bold">0</div>
+        </div>
+        <div class="p-3 border rounded">
+          <div class="text-sm text-gray-500">Total Qte CENTRE BOSCH</div>
+          <div id="statsCentre" class="text-xl font-bold">0</div>
+        </div>
+        <div class="p-3 border rounded">
+          <div class="text-sm text-gray-500">Montant Total (MAD)</div>
+          <div id="statsAmount" class="text-xl font-bold">0.00</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="p-3 border rounded">
+          <h3 class="font-medium mb-2">Top 10 par quantité</h3>
+          <ol id="topQty" class="pl-4 text-sm"></ol>
+        </div>
+        <div class="p-3 border rounded">
+          <h3 class="font-medium mb-2">Top 10 par valeur</h3>
+          <ol id="topVal" class="pl-4 text-sm"></ol>
+        </div>
+      </div>
+
+      <div class="mt-4 p-3 border rounded">
+        <h3 class="font-medium mb-2">Détail par jour</h3>
+        <div id="perDay" class="text-sm"></div>
+      </div>
+    </section>
+
+    <footer class="mt-6 text-sm text-gray-600">Date: <span id="today"></span> — Vue: <span id="viewModeLabel">Historique</span></footer>
+  </div>
+
+  <!-- Modal (Saisie multiple) - Responsive grid version (Option A) -->
+  <div id="modal" class="fixed inset-0 bg-black bg-opacity-40 hidden items-center justify-center px-4">
+    <div class="bg-white rounded max-w-4xl w-full p-4 shadow-lg">
+      <h3 class="text-lg font-semibold mb-2">Saisie — Ajouter plusieurs ventes</h3>
+
+      <div class="flex gap-2 mb-3">
+        <button id="addRow" class="px-3 py-2 bg-green-600 text-white rounded">Ajouter ligne</button>
+        <button id="clearRows" class="px-3 py-2 bg-yellow-400 rounded">Effacer lignes</button>
+        <div class="ml-auto text-sm text-gray-600">Montant total dans le modal: <strong id="modalTotal">0.00</strong> MAD</div>
+      </div>
+
+      <div id="modalRows" class="space-y-3 max-h-72 overflow-auto"></div>
+
+      <div class="mt-3 flex justify-between items-center">
+        <div class="text-sm text-gray-600">Quand tu as fini, clique <strong>Enregistrer toutes</strong>.</div>
+        <div class="space-x-2">
+          <button id="saveAll" class="px-3 py-2 bg-blue-600 text-white rounded">Enregistrer toutes</button>
+          <button id="closeModal" class="px-3 py-2 bg-gray-300 rounded">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Template row (hidden) -->
+  <template id="row-template">
+    <div class="grid grid-cols-12 gap-2 items-center p-2 border rounded bg-gray-50">
+      <div class="col-span-12 md:col-span-5">
+        <select class="w-full px-2 py-1 border rounded article-select"></select>
+      </div>
+      <div class="col-span-6 md:col-span-1 text-right pu-cell">0.00</div>
+      <div class="col-span-6 md:col-span-2">
+        <select class="w-full px-2 py-1 border rounded location-select">
+          <option value="PISTE">PISTE</option>
+          <option value="CENTRE BOSCH">CENTRE BOSCH</option>
+        </select>
+      </div>
+      <div class="col-span-6 md:col-span-2">
+        <input type="number" min="1" value="1" class="w-full px-2 py-1 border rounded qty-input" />
+      </div>
+      <div class="col-span-6 md:col-span-2">
+        <input type="date" class="w-full px-2 py-1 border rounded date-input" />
+      </div>
+      <div class="col-span-12 md:col-span-6">
+        <input type="text" class="w-full px-2 py-1 border rounded note-input" placeholder="Note (optionnel)" />
+      </div>
+      <div class="col-span-6 md:col-span-1 text-right amount-cell">0.00</div>
+      <div class="col-span-6 md:col-span-1 text-right">
+        <button type="button" class="remove-row px-2 py-1 bg-red-500 text-white rounded">Suppr</button>
+      </div>
+    </div>
+  </template>
+
+<script>
+  // --- base setup ---
+  const todayStr = new Date().toISOString().slice(0,10);
+  document.getElementById('today').textContent = new Date().toLocaleDateString('fr-FR');
+
+  // static items
+  const itemsData = [
+["10622 - ATF bidon 1L",65.00],
+["11067 - Xpro Ultra 5W-40 5L",550.00],
+["11068 - Xpro Hyper 10W-40 1L",68.00],
+["11069 - Xpro Hyper 10W-40 5L",305.00],
+["11072 - Xpro Extra 20W-50 1L",50.00],
+["11073 - Xpro Extra 20W-50 4L",190.00],
+["11074 - Xpro Ultim 15W-40 1L",56.00],
+["11075 - Xpro Ultim 15W-40 5L",250.00],
+["11077 - Xpro Super 15W-40 1L",52.00],
+["11078 - Xpro Super 15W-40 5L",230.00],
+["11079 - Xpro Super 15W-40 25L",825.00],
+["11080 - Xpro plus 40 1L",48.00],
+["11082 - Xpro plus 40 5L",210.00],
+["11084 - Xpro Plus 50 1L",48.00],
+["11086 - Xpro Plus 50 5L",210.00],
+["11088 - Xpro Regular 50 25L",780.12],
+["11089 - Xpro Regular 40 1L",44.00],
+["11090 - Xpro Regular 40 5L",192.00],
+["11092 - 2T 1L",42.00],
+["11093 - Xpro Hyper 10W-40 205L",36.29],
+["11101 - Gear Oil GX 80W-90 1L",55.00],
+["11102 - Gear Oil GX 80W-90 2L",94.00],
+["11103 - Gear Oil GX 80W-90 25L",976.80],
+["11104 - Gear OIL GX 85W-140 2L",96.00],
+["11105 - Gear OIL GX 85W-140 25L",976.80],
+["11106 - Xpro HD 10W 2L",79.00],
+["11135 - Xpro Regular 50 2L",89.00],
+["11145 - Xpro Regular 50 1L",44.00],
+["11179 - Xpro Regular 50 5L",192.00],
+["11257 - Liquide de refroidissement bidon 1L",15.00],
+["11258 - Lave glace bidon 1L",17.00],
+["11274 - Xpro Ultra 5W-40 1L",120.00],
+["11294 - Brake fluid DOT 4 500 ml",50.00],
+["11354 - AdBlue BASF en Tonnelet 10L",215.00],
+["11374 - Xpro Ultra Light 5W-30 1L",130.00],
+["11376 - Xpro Ultra Light 5W-30 5L",620.00],
+["11396 - GRAISSE MULTI-USAGE N°2 180 KG",47.22],
+["11404 - Liquide de refroidissement bidon 5L",65.00],
+["11405 - Lave glace bidon 5L",65.00],
+["11476 - Hydraulic 68 Tonnelet 20L",572.61],
+["11484 - Xpro Super 15W-40  Tonnelet 20L",659.25],
+["11487 - Xpro Regular 50 Tonnelet 20L",593.08],
+["11489 - GearOil  GX 80W-90 Tonnelet 20L",710.59],
+["11490 - GearOil GX 85W-140 Tonnelet 20L",711.60],
+["11491 - Xpro HD  10W  Tonnelet 20L",591.22],
+["11508 - Extra essene treat cart 12x300ml",65.00],
+["11509 - Extra diesel treat cart 12x300ml",65.00],
+["11510 - Stop fuite cart 12x300ml",65.00],
+["11511 - Viscosity plus cart 12x300m",65.00]
+  ];
+
+  const items = itemsData.map((it, idx) => ({ id: idx+1, name: it[0], pu: Number(it[1]) }));
+
+  const STORAGE_KEY = 'dispatch_entries_v1';
+  let entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+
+  const tbody = document.getElementById('tbody');
+  const modalRows = document.getElementById('modalRows');
+  const modalTotalNode = document.getElementById('modalTotal');
+  const viewModeLabel = document.getElementById('viewModeLabel');
+  let viewMode = 'history';
+
+  function formatMoney(v){ return Number(v).toLocaleString('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+
+  function saveEntriesToStorage(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(entries)); }catch(e){ console.error('Erreur sauvegarde localStorage', e); } }
+
+  function getFilterRange(){ const from = document.getElementById('dateFrom').value; const to = document.getElementById('dateTo').value; return {from: from || null, to: to || null}; }
+  function inRange(dateStr, from, to){ if(!dateStr) return false; const d = new Date(dateStr + 'T00:00:00'); if(from && d < new Date(from + 'T00:00:00')) return false; if(to && d > new Date(to + 'T23:59:59')) return false; return true; }
+
+  function render(){ if(viewMode === 'history') renderHistory(); else renderCatalogue(); viewModeLabel.textContent = viewMode === 'history' ? 'Historique' : 'Catalogue'; }
+
+  function renderHistory(){
+    tbody.innerHTML = '';
+    const q = document.getElementById('search').value.trim().toLowerCase();
+    const {from,to} = getFilterRange();
+    const filtered = entries.filter(en => inRange(en.date, from, to) && (q === '' || (en.name + ' ' + (en.note||'')).toLowerCase().includes(q))).sort((a,b)=> new Date(b.date) - new Date(a.date));
+    filtered.forEach(en => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="px-4 py-2">${en.date}</td>
+        <td class="px-4 py-2">${en.name}</td>
+        <td class="px-4 py-2 text-right">${formatMoney(en.pu)}</td>
+        <td class="px-4 py-2">${en.location}</td>
+        <td class="px-4 py-2 text-right">${en.qte}</td>
+        <td class="px-4 py-2 text-right">${formatMoney(en.pu * en.qte)}</td>
+        <td class="px-4 py-2">${en.note || ''}</td>
+        <td class="px-4 py-2 text-center">
+          <button data-id="${en.id}" class="delBtn px-2 py-1 bg-red-500 text-white rounded text-sm">Suppr</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+    attachHistoryEvents(); updateSummary();
+  }
+
+  function attachHistoryEvents(){ document.querySelectorAll('.delBtn').forEach(b => { b.onclick = e => { const id = Number(e.currentTarget.dataset.id); if(!confirm('Supprimer cette ligne ?')) return; entries = entries.filter(en => en.id !== id); saveEntriesToStorage(); render(); }; }); }
+
+  function renderCatalogue(){
+    tbody.innerHTML = '';
+    const {from,to} = getFilterRange(); const q = document.getElementById('search').value.trim().toLowerCase();
+    const agMap = {};
+    entries.filter(en => inRange(en.date, from, to)).forEach(en => { if(!agMap[en.itemId]) agMap[en.itemId] = {name: en.name, pu: en.pu, qP:0, qC:0, amt:0}; if(en.location === 'PISTE') agMap[en.itemId].qP += Number(en.qte); else agMap[en.itemId].qC += Number(en.qte); agMap[en.itemId].amt += Number(en.qte) * en.pu; });
+    const rows = Object.keys(agMap).map(k => ({id:k, ...agMap[k]})).filter(r => q === '' || r.name.toLowerCase().includes(q));
+    rows.forEach(r => { const tr = document.createElement('tr'); tr.innerHTML = `
+      <td class="px-4 py-2">${r.name}</td>
+      <td class="px-4 py-2 text-right">${formatMoney(r.pu)}</td>
+      <td class="px-4 py-2 text-right">${r.qP}</td>
+      <td class="px-4 py-2 text-right">${r.qC}</td>
+      <td class="px-4 py-2 text-right">${r.qP + r.qC}</td>
+      <td class="px-4 py-2 text-right">${formatMoney(r.amt)}</td>
+      <td class="px-4 py-2 text-center"><button data-id="${r.id}" class="editBtn px-2 py-1 bg-indigo-600 text-white rounded text-sm">Saisir</button></td>
+    `; tbody.appendChild(tr); }); attachCatalogueEvents(); updateSummary(); }
+
+  function attachCatalogueEvents(){ document.querySelectorAll('.editBtn').forEach(b => { b.onclick = e => { const id = Number(e.currentTarget.dataset.id); openModal(id); }; }); }
+
+  function updateSummary(){ const {from,to} = getFilterRange(); const sumP = entries.filter(en=> inRange(en.date,from,to) && en.location==='PISTE').reduce((s,e)=> s + Number(e.qte),0); const sumC = entries.filter(en=> inRange(en.date,from,to) && en.location==='CENTRE BOSCH').reduce((s,e)=> s + Number(e.qte),0); const sumAmt = entries.filter(en=> inRange(en.date,from,to)).reduce((s,e)=> s + Number(e.qte) * e.pu,0); const lines = entries.filter(en => inRange(en.date,from,to)).length; document.getElementById('sumPiste').textContent = sumP; document.getElementById('sumCentre').textContent = sumC; document.getElementById('sumAmount').textContent = formatMoney(sumAmt); document.getElementById('entryCount').textContent = lines; }
+
+  // Modal: dynamic rows (Option A)
+  function createModalRowElement(){
+    const tmpl = document.getElementById('row-template');
+    const node = tmpl.content.cloneNode(true);
+    const root = node.querySelector('.grid');
+    const sel = node.querySelector('.article-select');
+    const puCell = node.querySelector('.pu-cell');
+    const qtyInput = node.querySelector('.qty-input');
+    const dateInput = node.querySelector('.date-input');
+    const locationSel = node.querySelector('.location-select');
+    const amountCell = node.querySelector('.amount-cell');
+    const noteInput = node.querySelector('.note-input');
+    const remBtn = node.querySelector('.remove-row');
+
+    // populate article select
+    items.forEach(it => {
+      const o = document.createElement('option'); o.value = it.id; o.textContent = it.name; sel.appendChild(o);
+    });
+    sel.selectedIndex = 0;
+    qtyInput.value = 1;
+    dateInput.value = todayStr;
+    locationSel.value = 'PISTE';
+    noteInput.value = '';
+
+    const updateRow = () => {
+      const it = items.find(x => x.id === Number(sel.value));
+      puCell.textContent = it ? Number(it.pu).toLocaleString('fr-FR',{minimumFractionDigits:2}) : '0.00';
+      const q = Number(qtyInput.value||0);
+      const amt = it ? it.pu * q : 0;
+      amountCell.textContent = amt.toLocaleString('fr-FR',{minimumFractionDigits:2});
+      recomputeModalTotal();
+    };
+
+    sel.addEventListener('change', updateRow);
+    qtyInput.addEventListener('input', updateRow);
+    remBtn.addEventListener('click', () => { root.remove(); recomputeModalTotal(); });
+
+    return root;
+  }
+
+  function recomputeModalTotal(){
+    let total = 0;
+    modalRows.querySelectorAll('.grid').forEach(r =>{
+      const sel = r.querySelector('.article-select');
+      const qty = Number(r.querySelector('.qty-input').value||0);
+      const it = items.find(x=> x.id === Number(sel.value));
+      if(it) total += it.pu * qty;
+    });
+    modalTotalNode.textContent = formatMoney(total);
+  }
+
+  // modal controls
+  document.getElementById('addRow').addEventListener('click', ()=>{ const row = createModalRowElement(); modalRows.appendChild(row); recomputeModalTotal(); });
+  document.getElementById('clearRows').addEventListener('click', ()=>{ if(!confirm('Effacer toutes les lignes du modal ?')) return; modalRows.innerHTML=''; recomputeModalTotal(); });
+
+  // open modal: pre-add one row
+  document.getElementById('openAdd').addEventListener('click', ()=>{ modalRows.innerHTML=''; document.getElementById('addRow').click(); document.getElementById('modal').classList.remove('hidden'); document.getElementById('modal').classList.add('flex'); });
+  document.getElementById('closeModal').addEventListener('click', ()=>{ document.getElementById('modal').classList.add('hidden'); document.getElementById('modal').classList.remove('flex'); });
+
+  // save all rows
+  document.getElementById('saveAll').addEventListener('click', ()=>{
+    const rows = Array.from(modalRows.querySelectorAll('.grid'));
+    if(rows.length === 0){ alert('Aucune ligne à enregistrer'); return; }
+    const toAdd = [];
+    for(const r of rows){
+      const sel = r.querySelector('.article-select');
+      const qty = Number(r.querySelector('.qty-input').value||0);
+      const date = r.querySelector('.date-input').value;
+      const loc = r.querySelector('.location-select').value;
+      const note = r.querySelector('.note-input').value || '';
+      if(!date){ alert('Chaque ligne doit avoir une date'); return; }
+      if(qty <= 0){ alert('Quantité doit être > 0'); return; }
+      const it = items.find(x=> x.id === Number(sel.value));
+      if(!it){ alert('Article invalide'); return; }
+      toAdd.push({ itemId: it.id, name: it.name, pu: it.pu, qte: qty, location: loc, date: date, note: note });
+    }
+    const startId = entries.length ? Math.max(...entries.map(e=>e.id)) + 1 : 1;
+    toAdd.forEach((t,idx)=>{ entries.push({ id: startId + idx, itemId: t.itemId, name: t.name, pu: t.pu, qte: t.qte, location: t.location, date: t.date, note: t.note }); });
+    saveEntriesToStorage();
+    document.getElementById('modal').classList.add('hidden'); document.getElementById('modal').classList.remove('flex');
+    render();
+    alert('Enregistré: ' + toAdd.length + ' ligne(s)');
+  });
+
+  // export (history-based)
+  document.getElementById('exportExcel').addEventListener('click', ()=>{
+    const {from,to} = getFilterRange(); const safe = d => d ? d.replace(/[:\\/\\*?"<>| ]+/g, '_') : 'all'; const filename = `dispatch_history_${safe(from)}_${safe(to)}.xlsx`; const wb = XLSX.utils.book_new();
+    const hdr = ["ID","DATE","DESIGNATION","PU","LOCATION","QTE","MONTANT","NOTE"]; const rows = [hdr]; entries.filter(en => inRange(en.date, from, to)).forEach(en => rows.push([en.id,en.date,en.name,en.pu,en.location,en.qte,en.pu*en.qte,en.note])); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'History');
+    const sumP = entries.filter(en=> inRange(en.date,from,to) && en.location==='PISTE').reduce((s,e)=> s + Number(e.qte),0);
+    const sumC = entries.filter(en=> inRange(en.date,from,to) && en.location==='CENTRE BOSCH').reduce((s,e)=> s + Number(e.qte),0);
+    const sumAmt = entries.filter(en=> inRange(en.date,from,to)).reduce((s,e)=> s + Number(e.qte) * e.pu,0);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Filter From', from||'ALL'],['Filter To', to||'ALL'],['Total Qte Piste', sumP],['Total Qte Centre Bosch', sumC],['Montant Total', sumAmt]]), 'Summary');
+    try{ const wbout = XLSX.write(wb, {bookType:'xlsx', type:'array'}); const blob = new Blob([wbout], {type: 'application/octet-stream'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); setTimeout(()=>{ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000); alert('Export terminé'); }catch(err){ console.error(err); alert('Erreur export : ' + err.message); }
+  });
+
+  // reset
+  document.getElementById('resetBtn').addEventListener('click', ()=>{ if(!confirm('Supprimer toutes les ventes enregistrées ?')) return; entries = []; saveEntriesToStorage(); render(); });
+
+  // toggle view
+  document.getElementById('toggleView').addEventListener('click', ()=>{ viewMode = viewMode === 'history' ? 'catalogue' : 'history'; render(); });
+
+  // filters/events
+  document.getElementById('applyFilter').addEventListener('click', render);
+  document.getElementById('showAll').addEventListener('click', ()=>{ document.getElementById('dateFrom').value=''; document.getElementById('dateTo').value=''; document.getElementById('search').value=''; render(); });
+  document.getElementById('search').addEventListener('input', render);
+
+  // init
+  function init(){ entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); render(); }
+  init();
+
+
+  // --- Statistics view functions ---
+  document.getElementById('openStats').addEventListener('click', ()=>{ openStatsView(); });
+
+  document.getElementById('backFromStats').addEventListener('click', ()=>{ closeStatsView(); });
+
+  function openStatsView(){
+    // hide main sections (history & other UI) and show stats panel
+    document.getElementById('statsPanel').classList.remove('hidden');
+    // hide history table and controls
+    document.querySelector('section.bg-white.p-4.rounded.shadow.mb-4').classList.add('hidden'); // filters section
+    document.querySelector('section.bg-white.rounded.shadow.overflow-auto').classList.add('hidden'); // history table
+    document.querySelector('section.mt-4.bg-white.p-4.rounded.shadow').classList.add('hidden'); // summary
+    viewMode = 'stats';
+    document.getElementById('viewModeLabel').textContent = 'Statistiques';
+    // preset stat dates to current filter if available
+    const fr = document.getElementById('dateFrom').value; const to = document.getElementById('dateTo').value;
+    document.getElementById('statFrom').value = fr || document.getElementById('statFrom').value || '';
+    document.getElementById('statTo').value = to || document.getElementById('statTo').value || '';
+  }
+
+  function closeStatsView(){
+    document.getElementById('statsPanel').classList.add('hidden');
+    // show main sections
+    document.querySelector('section.bg-white.p-4.rounded.shadow.mb-4').classList.remove('hidden');
+    document.querySelector('section.bg-white.rounded.shadow.overflow-auto').classList.remove('hidden');
+    document.querySelector('section.mt-4.bg-white.p-4.rounded.shadow').classList.remove('hidden');
+    viewMode = 'history';
+    document.getElementById('viewModeLabel').textContent = 'Historique';
+  }
+
+  document.getElementById('computeStats').addEventListener('click', ()=>{ computeStats(); });
+
+  function computeStats(){
+    const from = document.getElementById('statFrom').value || null;
+    const to = document.getElementById('statTo').value || null;
+    if(from && to && new Date(from) > new Date(to)){ alert('La date "Du" doit être antérieure à la date "Au".'); return; }
+    // filter entries by date range
+    const filtered = entries.filter(en => {
+      if(!en.date) return false;
+      const d = new Date(en.date + 'T00:00:00');
+      if(from && d < new Date(from + 'T00:00:00')) return false;
+      if(to && d > new Date(to + 'T23:59:59')) return false;
+      return true;
+    });
+    // totals (quantities)
+    const totalP = filtered.filter(e=> e.location === 'PISTE').reduce((s,e)=> s + Number(e.qte), 0);
+    const totalC = filtered.filter(e=> e.location === 'CENTRE BOSCH').reduce((s,e)=> s + Number(e.qte), 0);
+    const totalAmt = filtered.reduce((s,e)=> s + Number(e.qte) * Number(e.pu), 0);
+    document.getElementById('statsPiste').textContent = totalP;
+    document.getElementById('statsCentre').textContent = totalC;
+    document.getElementById('statsAmount').textContent = Number(totalAmt).toLocaleString('fr-FR',{minimumFractionDigits:2});
+
+    // CA par emplacement (chiffre d'affaires)
+    const caPiste = filtered.filter(e=> e.location === 'PISTE').reduce((s,e)=> s + Number(e.qte) * Number(e.pu), 0);
+    const caCentre = filtered.filter(e=> e.location === 'CENTRE BOSCH').reduce((s,e)=> s + Number(e.qte) * Number(e.pu), 0);
+    document.getElementById('statsCAPiste').textContent = Number(caPiste).toLocaleString('fr-FR',{minimumFractionDigits:2});
+    document.getElementById('statsCACentre').textContent = Number(caCentre).toLocaleString('fr-FR',{minimumFractionDigits:2});
+    document.getElementById('statsCATotal').textContent = Number(caPiste + caCentre).toLocaleString('fr-FR',{minimumFractionDigits:2});
+
+    // top by qty and value
+    const byItemQ = {}; const byItemV = {};
+    filtered.forEach(en => {
+      if(!byItemQ[en.itemId]) byItemQ[en.itemId] = {name: en.name, q:0};
+      byItemQ[en.itemId].q += Number(en.qte);
+      if(!byItemV[en.itemId]) byItemV[en.itemId] = {name: en.name, v:0};
+      byItemV[en.itemId].v += Number(en.qte) * Number(en.pu);
+    });
+    const topQ = Object.values(byItemQ).sort((a,b)=> b.q - a.q).slice(0,10);
+    const topV = Object.values(byItemV).sort((a,b)=> b.v - a.v).slice(0,10);
+    const topQtyNode = document.getElementById('topQty'); topQtyNode.innerHTML = '';
+    topQ.forEach(t => { const li = document.createElement('li'); li.textContent = `${t.name} — Qte: ${t.q}`; topQtyNode.appendChild(li); });
+    const topValNode = document.getElementById('topVal'); topValNode.innerHTML = '';
+    topV.forEach(t => { const li = document.createElement('li'); li.textContent = `${t.name} — Montant: ${Number(t.v).toLocaleString('fr-FR',{minimumFractionDigits:2})} MAD`; topValNode.appendChild(li); });
+
+    // per-day totals
+    const perDay = {};
+    filtered.forEach(en => {
+      const d = en.date;
+      if(!perDay[d]) perDay[d] = {q:0, amt:0};
+      perDay[d].q += Number(en.qte);
+      perDay[d].amt += Number(en.qte) * Number(en.pu);
+    });
+    const perDayKeys = Object.keys(perDay).sort();
+    const perDayNode = document.getElementById('perDay'); perDayNode.innerHTML = '';
+    if(perDayKeys.length === 0) perDayNode.textContent = 'Aucune vente dans la période sélectionnée.';
+    else {
+      const ul = document.createElement('ul');
+      perDayKeys.forEach(k => { const li = document.createElement('li'); li.textContent = `${k} — Qte: ${perDay[k].q} — Montant: ${Number(perDay[k].amt).toLocaleString('fr-FR',{minimumFractionDigits:2})} MAD`; ul.appendChild(li); });
+      perDayNode.appendChild(ul);
+    }
+  }
+
+  // Ensure that when we change the main filters, stats view dates can be prefixed
+  document.getElementById('dateFrom').addEventListener('change', ()=>{ if(document.getElementById('statsPanel').classList.contains('hidden')) return; document.getElementById('statFrom').value = document.getElementById('dateFrom').value; });
+  document.getElementById('dateTo').addEventListener('change', ()=>{ if(document.getElementById('statsPanel').classList.contains('hidden')) return; document.getElementById('statTo').value = document.getElementById('dateTo').value; });
+
+</script>
+</body>
+</html>
